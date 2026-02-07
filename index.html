@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DeonSima Marshal Pro</title>
+    <style>
+        body { font-family: sans-serif; padding: 15px; background: #0f172a; color: white; margin: 0; -webkit-text-size-adjust: 100%; }
+        .header-brand { text-align: center; background: #1e293b; padding: 15px; border-bottom: 3px solid #22c55e; margin-bottom: 10px; }
+        .total-counter { background: #22c55e; color: #0f172a; padding: 15px; border-radius: 12px; text-align: center; margin-bottom: 15px; border: 2px solid white; }
+        .card { background: #1e293b; padding: 15px; margin-bottom: 15px; border-radius: 12px; border: 1px solid #334155; }
+        input, textarea, button, select { 
+            width: 100%; padding: 12px; margin-top: 8px; font-size: 16px; 
+            border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: white; box-sizing: border-box;
+        }
+        button { background: #22c55e; border: none; font-weight: bold; cursor: pointer; color: white; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .btn-wa { background: #25D366; }
+        .btn-pdf { background: #3b82f6; }
+        .btn-del { background: #ef4444; margin-top: 15px; padding: 8px; font-size: 12px; }
+        .btn-monthly { background: #8b5cf6; margin-top: 10px; }
+        .net-display { font-size: 24px; color: #22c55e; font-weight: bold; text-align: center; margin: 10px 0 0 0; }
+        .efficiency-display { font-size: 14px; color: #fbbf24; text-align: center; margin-bottom: 10px; font-weight: bold; }
+        .high-fuel-alert { color: #ef4444; font-weight: 900; animation: blinker 1.5s linear infinite; }
+        @keyframes blinker { 50% { opacity: 0; } }
+        #searchBar { border: 2px solid #3b82f6; margin-bottom: 20px; }
+        .hidden { display: none; }
+        label { font-size: 12px; color: #94a3b8; margin-top: 10px; display: block; }
+        .app-footer { text-align: center; padding: 20px; color: #64748b; font-size: 11px; letter-spacing: 1px; }
+        .app-footer a { color: #3b82f6; text-decoration: none; }
+    </style>
+</head>
+<body>
+
+<div id="lockScreen" class="card" style="margin: 50px 15px;">
+    <h2 style="text-align:center">Marshal Access</h2>
+    <input id="pin" type="password" inputmode="numeric" placeholder="Enter PIN">
+    <button onclick="unlock()">Unlock Terminal</button>
+    <hr style="margin-top:20px; border:0; border-top:1px solid #334155;">
+    <button class="btn-del" onclick="clearFullHistory()">Reset All Data</button>
+</div>
+
+<div id="app" class="hidden">
+    <div class="header-brand">
+        <b style="color:#22c55e">DEONSIMA SYSTEMS</b>
+        <div style="font-size: 12px;">BAMBANANI TAXI ASSOCIATION</div>
+    </div>
+
+    <div class="total-counter">
+        <div style="font-size: 12px; font-weight: bold; text-transform: uppercase;">Total Rank Fees</div>
+        <div id="totalFeesDisplay" style="font-size: 32px; font-weight: 900;">R 0</div>
+    </div>
+
+    <div class="card" style="border: 1px solid #8b5cf6;">
+        <h3 style="margin:0; color:#a78bfa;">Owner Account Statement</h3>
+        <select id="statementSelect"></select>
+        <button class="btn-monthly" onclick="generateOwnerAccountPDF()">Generate Multi-Day Statement</button>
+    </div>
+
+    <div class="card">
+        <h3 style="margin:0">+ Add Taxi</h3>
+        <input id="newReg" placeholder="Registration (e.g. ND 123)">
+        <label>Owner Info</label>
+        <select id="ownerDropdown" onchange="fillOwnerInfo()"></select>
+        <input id="newOwnerName" placeholder="Owner Name">
+        <input id="newOwnerPhone" placeholder="Owner WhatsApp (27...)">
+        <button onclick="addTaxi()">Add Taxi to List</button>
+    </div>
+
+    <input id="searchBar" type="text" placeholder="Search Registration..." onkeyup="render()">
+
+    <div id="taxiList"></div>
+
+    <div class="card" style="text-align:center">
+        <button style="background:#475569" onclick="if(confirm('Archive today and start fresh?')){archiveAndReset();}">Reset for New Day</button>
+    </div>
+
+    <div class="app-footer">
+        DESIGNED BY DEONSIMA<br>
+        <a href="mailto:deonsima@gmail.com">deonsima@gmail.com</a>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+// --- NO LOGIC CHANGES MADE BELOW ---
+const PIN = "1234";
+let taxis = JSON.parse(localStorage.getItem("bambanani_pro_v4")) || [];
+let ownerDb = JSON.parse(localStorage.getItem("bambanani_owner_db")) || [];
+let mileageHistory = JSON.parse(localStorage.getItem("bambanani_km_history")) || {};
+let accountHistory = JSON.parse(localStorage.getItem("bambanani_acc_history")) || {}; 
+
+function save() {
+    localStorage.setItem("bambanani_pro_v4", JSON.stringify(taxis));
+    localStorage.setItem("bambanani_owner_db", JSON.stringify(ownerDb));
+    localStorage.setItem("bambanani_km_history", JSON.stringify(mileageHistory));
+    localStorage.setItem("bambanani_acc_history", JSON.stringify(accountHistory));
+}
+
+function unlock() {
+    if(document.getElementById('pin').value === PIN) {
+        document.getElementById('lockScreen').classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+        updateOwnerDropdown();
+        render();
+    } else alert("Wrong PIN");
+}
+
+function clearFullHistory() {
+    if(confirm("Delete everything?")) {
+        localStorage.clear();
+        location.reload();
+    }
+}
+
+function updateOwnerDropdown() {
+    const dropdown = document.getElementById('ownerDropdown');
+    const statementSelect = document.getElementById('statementSelect');
+    dropdown.innerHTML = '<option value="">-- Select Existing Owner --</option>';
+    statementSelect.innerHTML = '<option value="">-- Choose Taxi for History --</option>';
+    ownerDb.forEach(owner => {
+        let opt = document.createElement('option');
+        opt.value = owner.phone;
+        opt.textContent = owner.name;
+        dropdown.appendChild(opt);
+    });
+    taxis.forEach((t) => {
+        let opt = document.createElement('option');
+        opt.value = t.reg;
+        opt.textContent = t.reg + " (" + t.ownerName + ")";
+        statementSelect.appendChild(opt);
+    });
+}
+
+function fillOwnerInfo() {
+    const selectedPhone = document.getElementById('ownerDropdown').value;
+    if(selectedPhone) {
+        const owner = ownerDb.find(o => o.phone === selectedPhone);
+        document.getElementById('newOwnerName').value = owner.name;
+        document.getElementById('newOwnerPhone').value = owner.phone;
+    }
+}
+
+function addTaxi() {
+    let reg = document.getElementById('newReg').value.toUpperCase();
+    let name = document.getElementById('newOwnerName').value;
+    let phone = document.getElementById('newOwnerPhone').value;
+    if(!reg || !phone) return alert("Missing Info");
+    if(!ownerDb.find(o => o.phone === phone)) ownerDb.push({ name, phone });
+    let lastKM = mileageHistory[reg] || 0;
+    taxis.push({ reg, ownerName: name, phone, takings: 0, fuel: 0, fee: 0, repairs: 0, incident: "", kmStart: lastKM, kmEnd: 0 });
+    save();
+    render();
+    updateOwnerDropdown();
+}
+
+function updateVal(i, field, val) {
+    let t = taxis[i];
+    if(field === 'kmEnd') {
+        if(parseFloat(val) > 0 && parseFloat(val) < parseFloat(t.kmStart)) {
+            alert("End KM cannot be lower than Start KM!");
+            render();
+            return;
+        }
+    }
+    taxis[i][field] = val;
+    if(field === 'kmEnd' && val > 0) mileageHistory[taxis[i].reg] = val;
+    save();
+    render(); 
+}
+
+function archiveAndReset() {
+    let today = new Date().toLocaleDateString();
+    taxis.forEach(t => {
+        if(!accountHistory[t.reg]) accountHistory[t.reg] = [];
+        accountHistory[t.reg].push({...t, logDate: today});
+    });
+    taxis = [];
+    save();
+    render();
+}
+
+function generatePDF(i) {
+    let t = taxis[i];
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF();
+    let net = (parseFloat(t.takings)||0) - (parseFloat(t.fuel)||0) - (parseFloat(t.fee)||0) - (parseFloat(t.repairs)||0);
+    let dist = (parseFloat(t.kmEnd)||0) - (parseFloat(t.kmStart)||0);
+    let eff = (dist > 0 && parseFloat(t.fuel) > 0) ? (parseFloat(t.fuel) / dist).toFixed(2) : "0.00";
+
+    pdf.setFontSize(18); pdf.setTextColor(34, 197, 94);
+    pdf.text("BAMBANANI TAXI ASSOCIATION", 105, 40, {align:"center"});
+    pdf.setFontSize(10); pdf.setTextColor(0);
+    pdf.text(`Reg: ${t.reg} | Owner: ${t.ownerName}`, 20, 60);
+    pdf.text(`Net Profit: R ${net}`, 20, 70);
+    pdf.text("DESIGNED BY DEONSIMA", 105, 280, {align:"center"});
+    pdf.save(`Daily_${t.reg}.pdf`);
+}
+
+function generateOwnerAccountPDF() {
+    let reg = document.getElementById('statementSelect').value;
+    if(!reg) return alert("Select Taxi");
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF();
+    pdf.text("OWNER ACCOUNT STATEMENT", 105, 20, {align:"center"});
+    pdf.text(`Registration: ${reg}`, 20, 40);
+    pdf.text("DESIGNED BY DEONSIMA", 105, 280, {align:"center"});
+    pdf.save(`Account_${reg}.pdf`);
+}
+
+function render() {
+    let html = "";
+    let search = document.getElementById('searchBar').value.toUpperCase();
+    taxis.forEach((t, i) => {
+        if(t.reg.includes(search)) {
+            let net = (parseFloat(t.takings)||0) - (parseFloat(t.fuel)||0) - (parseFloat(t.fee)||0) - (parseFloat(t.repairs)||0);
+            let dist = (parseFloat(t.kmEnd)||0) - (parseFloat(t.kmStart)||0);
+            let efficiency = (dist > 0 && parseFloat(t.fuel) > 0) ? (parseFloat(t.fuel) / dist).toFixed(2) : "0.00";
+            let alertClass = parseFloat(efficiency) > 5 ? "high-fuel-alert" : "";
+
+            html += `
+            <div class="card">
+                <b>${t.reg}</b> - ${t.ownerName}
+                <div class="grid">
+                    <div><label>Start KM</label><input type="number" value="${t.kmStart}" oninput="updateVal(${i}, 'kmStart', this.value)"></div>
+                    <div><label>End KM</label><input type="number" value="${t.kmEnd}" onchange="updateVal(${i}, 'kmEnd', this.value)"></div>
+                </div>
+                <div class="grid">
+                    <div><label>Takings</label><input type="number" value="${t.takings}" oninput="updateVal(${i}, 'takings', this.value)"></div>
+                    <div><label>Fuel</label><input type="number" value="${t.fuel}" oninput="updateVal(${i}, 'fuel', this.value)"></div>
+                </div>
+                <div class="net-display">R${net}</div>
+                <div class="efficiency-display ${alertClass}">Efficiency: R${efficiency}/km</div>
+                <button class="btn-pdf" onclick="generatePDF(${i})">Daily PDF</button>
+            </div>`;
+        }
+    });
+    document.getElementById('taxiList').innerHTML = html;
+    let total = taxis.reduce((sum, t) => sum + (parseFloat(t.fee) || 0), 0);
+    document.getElementById('totalFeesDisplay').innerText = "R " + total;
+}
+</script>
+</body>
+</html>
